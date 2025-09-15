@@ -1,0 +1,556 @@
+{
+  "name": "Weekly AI Business Assistant",
+  "nodes": [
+    {
+      "parameters": {
+        "rule": {
+          "interval": [
+            {
+              "field": "weeks",
+              "triggerAtDay": [
+                1
+              ],
+              "triggerAtHour": 9
+            }
+          ]
+        }
+      },
+      "type": "n8n-nodes-base.scheduleTrigger",
+      "typeVersion": 1.2,
+      "position": [
+        -700,
+        1440
+      ],
+      "id": "e2dd66b6-d6d7-44c3-a155-ca28bafb3ee9",
+      "name": "Schedule Trigger1"
+    },
+    {
+      "parameters": {
+        "url": "https://otbpullvoilsduuyqbee.supabase.co/rest/v1/users",
+        "authentication": "predefinedCredentialType",
+        "nodeCredentialType": "supabaseApi",
+        "sendQuery": true,
+        "queryParameters": {
+          "parameters": [
+            {
+              "name": "select",
+              "value": "id,email,name,stripe_key,intercom_key,slack_webhook,send_channel"
+            },
+            {
+              "name": "stripe_key",
+              "value": "not.is.null"
+            },
+            {
+              "name": "intercom_key",
+              "value": "not.is.null"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -420,
+        1440
+      ],
+      "id": "aaaafaec-7bab-4679-b474-a181fc2475eb",
+      "name": "Get users1",
+      "credentials": {
+        "supabaseApi": {
+          "id": "WxpikShBH0qzjshz",
+          "name": "Supabase account 2"
+        },
+        "httpBearerAuth": {
+          "id": "YNRAiCTzih8o8wb4",
+          "name": "Bearer Auth account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "url": "https://api.stripe.com/v1/charges?limit=100",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer {{ $json.stripe_key }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -60,
+        1580
+      ],
+      "id": "0223b21d-8cd6-40b6-bd2b-2b388f27d319",
+      "name": "Get charges1"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "data",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        440,
+        1580
+      ],
+      "id": "3ec4a1a6-5684-4247-90c1-09252c624930",
+      "name": "Split Out2"
+    },
+    {
+      "parameters": {
+        "jsCode": "// If all charges are for a single known user, define user_id here:\nconst user_id = $(\"Get users1\").item.json.id;\nfunction getWeekStart(ts) {\n  const date = new Date(ts * 1000); // Stripe `created` is in seconds\n  const day = date.getDay(); // Sunday = 0, Monday = 1\n  const diff = (day === 0 ? -6 : 1) - day; // Shift to Monday\n  date.setDate(date.getDate() + diff);\n  date.setHours(0, 0, 0, 0);\n  return date.toISOString().split(\"T\")[0]; // YYYY-MM-DD\n}\n\nconst grouped = {};\n\nfor (const item of items) {\n  const charge = item.json;\n  const created_ts = charge.created;\n\n  if (!created_ts || isNaN(created_ts)) continue;\n\n  const week = getWeekStart(created_ts);\n  const key = `${user_id}__${week}`;\n\n  if (!grouped[key]) grouped[key] = { user_id, week, charges: [] };\n  grouped[key].charges.push(charge);\n}\n\nconst result = [];\n\nfor (const g of Object.values(grouped)) {\n  const { charges, user_id, week } = g;\n\n  const totalRevenue = charges.reduce((sum, c) => sum + (c.amount / 100), 0);\n  const totalRefunds = charges.reduce((sum, c) => sum + (c.amount_refunded / 100), 0);\n  const chargeCount = charges.length;\n  const refundCount = charges.filter(c => c.amount_refunded > 0).length;\n\n  result.push({\n    json: {\n      user_id,\n      week,\n      totalRevenue,\n      totalRefunds,\n      netRevenue: totalRevenue - totalRefunds,\n      chargeCount,\n      refundCount\n    }\n  });\n}\n\nreturn result;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        920,
+        1580
+      ],
+      "id": "6cba2eab-f111-49f6-8f19-162385f5d4ab",
+      "name": "Code3",
+      "alwaysOutputData": false
+    },
+    {
+      "parameters": {
+        "url": "https://api.intercom.io/conversations",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "=Bearer  {{ $json.intercom_key }}"
+            },
+            {
+              "name": "accept",
+              "value": "application/json"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        -40,
+        1300
+      ],
+      "id": "2face7ca-b4f1-48d1-98e7-d157518f94d5",
+      "name": "Intercom Conversations1"
+    },
+    {
+      "parameters": {
+        "fieldToSplitOut": "conversations",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.splitOut",
+      "typeVersion": 1,
+      "position": [
+        280,
+        1300
+      ],
+      "id": "e74bd283-9185-4e8b-b463-e7d0bb0f753e",
+      "name": "Split Out1"
+    },
+    {
+      "parameters": {
+        "jsCode": "const stripeData = $input.all().filter(i => i.json.totalRevenue !== undefined);\nconst intercomData = $input.all().filter(i => i.json.intercomConversationCount !== undefined);\n\nconst merged = {};\n\n// Add all Stripe weeks\nfor (const item of stripeData) {\n  const { user_id, week } = item.json;\n  const key = `${user_id}__${week}`;\n  merged[key] = {\n    user_id,\n    week,\n    totalRevenue: item.json.totalRevenue,\n    totalRefunds: item.json.totalRefunds,\n    netRevenue: item.json.netRevenue,\n    chargeCount: item.json.chargeCount,\n    refundCount: item.json.refundCount,\n    intercomConversationCount: 0,\n    intercomMessages: \"\"\n  };\n}\n\n// Add or update with Intercom data (including messages)\nfor (const item of intercomData) {\n  const { user_id, week, intercomConversationCount, intercomMessages } = item.json;\n  const key = `${user_id}__${week}`;\n\n  if (!merged[key]) {\n    merged[key] = {\n      user_id,\n      week,\n      totalRevenue: 0,\n      totalRefunds: 0,\n      netRevenue: 0,\n      chargeCount: 0,\n      refundCount: 0,\n      intercomConversationCount,\n      intercomMessages: intercomMessages || \"\"\n    };\n  } else {\n    merged[key].intercomConversationCount = intercomConversationCount;\n    merged[key].intercomMessages = intercomMessages || \"\";\n  }\n}\n\nreturn Object.values(merged).map(row => ({ json: row }));\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1480,
+        1420
+      ],
+      "id": "ed64413c-6156-4184-a2aa-fffc609c5515",
+      "name": "Code5"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        1200,
+        1420
+      ],
+      "id": "961ef731-6bbc-435f-9d73-a0c1c0840744",
+      "name": "Merge2"
+    },
+    {
+      "parameters": {
+        "url": "=https://api.intercom.io/conversations/{{ $json.id }}",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer dG9rOjEwNGIxZTdmX2ZmNGFfNGUyYl85NTMzXzZkYjRiODVjM2Q5MToxOjA="
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        640,
+        1300
+      ],
+      "id": "feedfddd-0116-41e4-b447-51814b9ac781",
+      "name": "Get conversations1",
+      "executeOnce": false
+    },
+    {
+      "parameters": {
+        "jsCode": "const user_id = $(\"Get users1\").item.json.id;\n\nfunction getWeekStart(ts) {\n  const date = new Date(ts * 1000);\n  const day = date.getDay();\n  const diff = (day === 0 ? -6 : 1) - day;\n  date.setDate(date.getDate() + diff);\n  date.setHours(0, 0, 0, 0);\n  return date.toISOString().split(\"T\")[0];\n}\n\nconst grouped = {};\n\nfor (const item of items) {\n  const conversation = item.json;\n  const created_ts = conversation.created_at;\n  if (!created_ts || isNaN(created_ts)) continue;\n\n  const week = getWeekStart(created_ts);\n  const key = `${user_id}__${week}`;\n\n  if (!grouped[key]) grouped[key] = { user_id, week, conversations: [] };\n  grouped[key].conversations.push(conversation);\n}\n\nconst result = [];\n\nfor (const g of Object.values(grouped)) {\n  const { user_id, week, conversations } = g;\n\n  const messageBlocks = conversations.map((convo, index) => {\n    const parts = convo.conversation_parts?.conversation_parts || [];\n    const messages = parts\n      .filter(p => p.part_type === \"comment\" && p.body)\n      .map(p => {\n        const author = p.author?.name || \"Unknown\";\n        return `From ${author}: ${p.body}`;\n      });\n\n    return `Conversation ${index + 1}:\\n` + messages.join(\"\\n\");\n  });\n\n  result.push({\n    json: {\n      user_id,\n      week,\n      intercomConversationCount: conversations.length,\n      intercomMessages: messageBlocks.join(\"\\n\\n\") || \"No valid messages\"\n    }\n  });\n}\n\nreturn result;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        920,
+        1300
+      ],
+      "id": "6f87426b-eb6e-4ba4-ae9a-755adf6ee02d",
+      "name": "Code6"
+    },
+    {
+      "parameters": {
+        "fromEmail": "alisheikh.astechware@gmail.com",
+        "toEmail": "alisheikh.astechware@gmail.com",
+        "subject": "=Weekly SaaS Digest – {{ $now.format(\"DD\") }}",
+        "html": "={{ $json.message.content }}",
+        "options": {}
+      },
+      "type": "n8n-nodes-base.emailSend",
+      "typeVersion": 2.1,
+      "position": [
+        2440,
+        1420
+      ],
+      "id": "359ba3c9-013e-46b8-b311-83f14ec049cd",
+      "name": "Send Email1",
+      "webhookId": "1ef7befb-84a9-4829-b9ff-6317c72b8795",
+      "credentials": {
+        "smtp": {
+          "id": "Z7wVMJEHFGZyNWOo",
+          "name": "SMTP account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://30d5-139-135-37-9.ngrok-free.app/save-digest",
+        "sendBody": true,
+        "bodyParameters": {
+          "parameters": [
+            {
+              "name": "user_id",
+              "value": "={{ $json.user_id }}"
+            },
+            {
+              "name": "date",
+              "value": "={{ $json.week }}"
+            },
+            {
+              "name": "summary_text",
+              "value": "={{ $json.summary_text }}"
+            },
+            {
+              "name": "delivery_channel",
+              "value": "gmail"
+            },
+            {
+              "name": "status",
+              "value": "sent"
+            },
+            {
+              "name": "totalrevenue",
+              "value": "={{ $json.totalRevenue }}"
+            },
+            {
+              "name": "totalrefunds",
+              "value": "={{ $json.totalRefunds }}"
+            },
+            {
+              "name": "netrevenue",
+              "value": "={{ $json.netRevenue }}"
+            },
+            {
+              "name": "chargecount",
+              "value": "={{ $json.chargeCount }}"
+            },
+            {
+              "name": "refundcount",
+              "value": "={{ $json.refundCount }}"
+            },
+            {
+              "name": "intercomConversationCount",
+              "value": "={{ $json.intercomConversationCount }}"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.2,
+      "position": [
+        3120,
+        1140
+      ],
+      "id": "6cd685d7-1fa7-41e8-a3a6-0e63393a6fa5",
+      "name": "HTTP Request1"
+    },
+    {
+      "parameters": {
+        "modelId": {
+          "__rl": true,
+          "value": "gpt-3.5-turbo",
+          "mode": "list",
+          "cachedResultName": "GPT-3.5-TURBO"
+        },
+        "messages": {
+          "values": [
+            {
+              "content": "=You are a helpful assistant. Please summarize this week's business performance.\n\nStripe Summary:\n- Revenue: ${{ $json.totalRevenue }}\n- Refunds: ${{ $json.totalRefunds }}\n- Net: ${{ $json.netRevenue }}\n\nIntercom Summary:\nMessages in this week: {{ $json.intercomMessages }}\nIntercom conversations: {{ $json.intercomMessages }}\nGo through the conversations thoroughly\n\nIf intercomConversationCount is zero, then say, no intercom conversations\n\nFrom intercom conversation, conclude which messages could bring potental customers (how many) or which messages include where customers ask something about their product\n\nWrite a short 3-paragraph summary with key highlights."
+            }
+          ]
+        },
+        "options": {}
+      },
+      "type": "@n8n/n8n-nodes-langchain.openAi",
+      "typeVersion": 1.8,
+      "position": [
+        1780,
+        1420
+      ],
+      "id": "e65d3ca1-ebbe-4609-b2c6-8f0d7b95b7ef",
+      "name": "Generate message1",
+      "credentials": {
+        "openAiApi": {
+          "id": "wO54su9y3YotgdpN",
+          "name": "OpenAi account"
+        }
+      }
+    },
+    {
+      "parameters": {
+        "jsCode": "// Separate metrics and OpenAI responses\nconst allItems = $input.all();\nconst metrics = allItems.filter(i => i.json.totalRevenue !== undefined || i.json.intercomConversationCount !== undefined);\nconst summaries = allItems.filter(i => i.json.message?.content);\n\n// Sanity check\nif (metrics.length !== summaries.length) {\n  throw new Error(`Mismatch: ${metrics.length} metrics vs ${summaries.length} summaries`);\n}\n\nconst output = [];\n\nfor (let i = 0; i < metrics.length; i++) {\n  const base = metrics[i].json;\n  const summary = summaries[i].json.message.content;\n\n  output.push({\n    json: {\n      ...base,\n      summary_text: summary\n    }\n  });\n}\n\nreturn output;\n"
+      },
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        2820,
+        1140
+      ],
+      "id": "c1db155f-067b-4f43-a062-1c9bce803a48",
+      "name": "Code7"
+    },
+    {
+      "parameters": {},
+      "type": "n8n-nodes-base.merge",
+      "typeVersion": 3.2,
+      "position": [
+        2560,
+        1160
+      ],
+      "id": "494855cc-6bb3-4525-b327-df228f958505",
+      "name": "Merge3"
+    }
+  ],
+  "pinData": {},
+  "connections": {
+    "Schedule Trigger1": {
+      "main": [
+        [
+          {
+            "node": "Get users1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get charges1": {
+      "main": [
+        [
+          {
+            "node": "Split Out2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out2": {
+      "main": [
+        [
+          {
+            "node": "Code3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get users1": {
+      "main": [
+        [
+          {
+            "node": "Get charges1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Intercom Conversations1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Intercom Conversations1": {
+      "main": [
+        [
+          {
+            "node": "Split Out1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Split Out1": {
+      "main": [
+        [
+          {
+            "node": "Get conversations1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code3": {
+      "main": [
+        [
+          {
+            "node": "Merge2",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge2": {
+      "main": [
+        [
+          {
+            "node": "Code5",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code5": {
+      "main": [
+        [
+          {
+            "node": "Generate message1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge3",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get conversations1": {
+      "main": [
+        [
+          {
+            "node": "Code6",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code6": {
+      "main": [
+        [
+          {
+            "node": "Merge2",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Send Email1": {
+      "main": [
+        []
+      ]
+    },
+    "Generate message1": {
+      "main": [
+        [
+          {
+            "node": "Send Email1",
+            "type": "main",
+            "index": 0
+          },
+          {
+            "node": "Merge3",
+            "type": "main",
+            "index": 1
+          }
+        ]
+      ]
+    },
+    "Merge3": {
+      "main": [
+        [
+          {
+            "node": "Code7",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Code7": {
+      "main": [
+        [
+          {
+            "node": "HTTP Request1",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "f5f63144-2f51-4161-9c61-d41bab3331e8",
+  "meta": {
+    "templateCredsSetupCompleted": true,
+    "instanceId": "97481c59524931a4b36e078fa033572789a88c5b892af867e49f24d9006c15e7"
+  },
+  "id": "RTmDv2MUpqLQCkJZ",
+  "tags": []
+}
